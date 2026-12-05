@@ -404,7 +404,7 @@ export function installArca(app, q) {
       csr.publicKey = forge.pki.setRsaPublicKey(k.n, k.e);
       csr.setSubject([
         { name: "countryName", value: "AR" },
-        { name: "organizationName", value: razon.slice(0, 60) },
+        { name: "organizationName", value: razon.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 .,&-]/g, "").slice(0, 60) || "Comercio" },
         { name: "commonName", value: "newpoint" },
         { type: "2.5.4.5", value: `CUIT ${cuit}` },
       ]);
@@ -554,6 +554,18 @@ export function installArca(app, q) {
       res.json({ success: true, factura: ins.rows[0] });
     } catch (e) {
       errorJson(res, { message: traducirError(e.message) });
+    }
+  });
+
+  // Solo se pueden borrar las de prueba (Demo / Homologación). Las reales se anulan con nota de crédito.
+  app.delete("/api/arca/facturas/:id", async (req, res) => {
+    try {
+      await esquema();
+      const r = await q("DELETE FROM facturas_arca WHERE id=$1 AND modo <> 'produccion' RETURNING id", [parseInt(req.params.id, 10) || 0]);
+      if (!r.rows.length) throw new Error("Las facturas reales no se pueden borrar: se anulan con una nota de crédito.");
+      res.json({ success: true });
+    } catch (e) {
+      errorJson(res, e);
     }
   });
 

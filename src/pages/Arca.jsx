@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Receipt, Shield, Upload, Download, CheckCircle2, AlertTriangle, PlugZap, Plus, Printer, KeyRound, FileText } from 'lucide-react';
+import { Receipt, Shield, Upload, Download, CheckCircle2, AlertTriangle, PlugZap, Plus, Printer, KeyRound, FileText, Trash2 } from 'lucide-react';
 import FacturarModal, { imprimirFactura } from './FacturarModal';
 
 // Apartado de Facturación electrónica ARCA (ex AFIP): datos fiscales, certificado y comprobantes emitidos.
@@ -114,6 +114,12 @@ export default function Arca() {
     } finally {
       setProbando(false);
     }
+  };
+
+  const borrarPrueba = async (f) => {
+    if (!window.confirm(`¿Borrar la factura de prueba ${f.tipo} Nº ${f.numero}?`)) return;
+    await fetch(`/api/arca/facturas/${f.id}`, { method: 'DELETE' }).catch(() => {});
+    cargar();
   };
 
   if (!cfg || !form) return <div className="text-slate-400 p-6">Cargando…</div>;
@@ -349,6 +355,9 @@ export default function Arca() {
                     <td className="py-3 px-4 text-xs text-slate-400 font-mono">{f.cae || '—'}</td>
                     <td className="py-3 px-4 text-right">
                       <button onClick={() => imprimirFactura(f.id)} title="Ver / imprimir" className="p-2 rounded-lg text-slate-400 hover:text-indigo-400 hover:bg-indigo-500/10"><Printer className="w-4 h-4" /></button>
+                      {f.modo !== 'produccion' && (
+                        <button onClick={() => borrarPrueba(f)} title="Borrar factura de prueba" className="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"><Trash2 className="w-4 h-4" /></button>
+                      )}
                     </td>
                   </tr>
                 ))}
