@@ -1,6 +1,7 @@
 import fallbackData from "../data/fallbackData";
 import React, { useState, useEffect, useMemo } from 'react';
-import { Wrench, Plus, Search, Pencil, Trash2, MessageCircle, X, Package, ClipboardList } from 'lucide-react';
+import { Wrench, Plus, Search, Pencil, Trash2, MessageCircle, X, Package, ClipboardList, Users } from 'lucide-react';
+import PanelTecnicos from './TecnicosPanel';
 
 // ===================== Estados de una orden =====================
 const ESTADOS = [
@@ -22,7 +23,7 @@ const FILTROS = [
   { id: 'todas', label: 'Todas', match: () => true },
 ];
 
-const TECNICOS = ['Taller Interno', 'Rosario Técnica', 'Apple Becker', 'Huevo y Alegre'];
+const TECNICOS_DEFAULT = ['Taller Interno', 'Rosario Técnica', 'Apple Becker', 'Huevo y Alegre'];
 const NOMBRE_LOCAL = 'New Point';
 
 // ===================== Ayudas =====================
@@ -122,6 +123,8 @@ function mensajeListo(r, det) {
 
 const urlWhatsApp = (wa, texto) => `https://wa.me/${wa}?text=${encodeURIComponent(texto)}`;
 
+export { ESTADOS, estadoInfo, leerDetalle, totalItems, formatoMonto, telefonoWhatsApp, mostrarTelefono, num };
+
 // ===================== Formulario vacío =====================
 const nuevoForm = () => ({
   id: null,
@@ -154,13 +157,34 @@ export default function Taller({ config, onDataChange }) {
   const [busqueda, setBusqueda] = useState('');
   const [inventario, setInventario] = useState([]);
   const [buscaRepuesto, setBuscaRepuesto] = useState('');
+  const [vista, setVista] = useState('ordenes'); // 'ordenes' | 'tecnicos'
+  const [perfilTecnico, setPerfilTecnico] = useState(null);
+  const [tecnicos, setTecnicos] = useState([]);
 
   const dolarCotiz = num(config?.dolar_blue) || 1480;
 
   useEffect(() => {
     fetchReparaciones();
+    fetchTecnicos();
     fetch('/api/inventario').then(r => (r.ok ? r.json() : [])).then(d => setInventario(Array.isArray(d) ? d : [])).catch(() => {});
   }, []);
+
+  const fetchTecnicos = async () => {
+    try {
+      const data = await fetch('/api/tecnicos').then(r => (r.ok ? r.json() : null));
+      if (Array.isArray(data)) setTecnicos(data);
+    } catch {}
+  };
+
+  // Técnicos que se pueden elegir en una orden (activos); si la API no responde, la lista de siempre.
+  const nombresTecnicos = tecnicos.length
+    ? tecnicos.filter(t => t.activo !== false).map(t => t.nombre)
+    : TECNICOS_DEFAULT;
+
+  const verTecnico = (nombre) => {
+    setPerfilTecnico(nombre);
+    setVista('tecnicos');
+  };
 
   const fetchReparaciones = async () => {
     try {
@@ -188,8 +212,11 @@ export default function Taller({ config, onDataChange }) {
   const contar = (id) => reparaciones.filter(r => FILTROS.find(x => x.id === id).match(r.estado)).length;
 
   // ---------- Modal ----------
-  const abrirNueva = () => {
-    setForm(nuevoForm());
+  const abrirNueva = (tecnico) => {
+    const f = nuevoForm();
+    if (typeof tecnico === 'string' && tecnico) f.tecnico_asignado = tecnico;
+    else if (nombresTecnicos.length && !nombresTecnicos.includes(f.tecnico_asignado)) f.tecnico_asignado = nombresTecnicos[0];
+    setForm(f);
     setError('');
     setBuscaRepuesto('');
     setShowModal(true);
@@ -380,7 +407,7 @@ export default function Taller({ config, onDataChange }) {
           </p>
         </div>
         <button
-          onClick={abrirNueva}
+          onClick={() => abrirNueva()}
           className="bg-amber-600 hover:bg-amber-500 text-white font-medium px-4 py-2.5 rounded-xl shadow-lg shadow-amber-600/30 transition flex items-center gap-2 text-sm justify-center"
         >
           <Plus className="w-4 h-4" />
@@ -388,6 +415,34 @@ export default function Taller({ config, onDataChange }) {
         </button>
       </div>
 
+      {/* Pestañas: órdenes / técnicos */}
+      <div className="flex gap-2 border-b border-slate-800">
+        {[['ordenes', 'Órdenes y presupuestos', ClipboardList], ['tecnicos', 'Técnicos', Users]].map(([id, label, Icon]) => (
+          <button
+            key={id}
+            onClick={() => { setVista(id); if (id === 'tecnicos') setPerfilTecnico(null); }}
+            className={`inline-flex items-center gap-2 px-3 sm:px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition ${vista === id
+              ? 'border-amber-500 text-white'
+              : 'border-transparent text-slate-400 hover:text-slate-200'}`}
+          >
+            <Icon className="w-4 h-4" /> {label}
+          </button>
+        ))}
+      </div>
+
+      {vista === 'tecnicos' && (
+        <PanelTecnicos
+          tecnicos={tecnicos}
+          reparaciones={reparaciones}
+          perfil={perfilTecnico}
+          setPerfil={setPerfilTecnico}
+          onCambio={() => { fetchTecnicos(); fetchReparaciones(); }}
+          onAbrirOrden={abrirEditar}
+          onNuevaOrden={(nombre) => abrirNueva(nombre)}
+        />
+      )}
+
+      {vista === 'ordenes' && (<>
       {/* Filtros y búsqueda */}
       <div className="space-y-3">
         <div className="flex gap-2 overflow-x-auto pb-1">
@@ -451,7 +506,9 @@ export default function Taller({ config, onDataChange }) {
                   <div className="mt-3 p-3 bg-slate-800/50 rounded-xl text-xs space-y-1.5 border border-slate-800">
                     <div className="text-slate-300"><strong>Falla:</strong> {r.problema_reportado}</div>
                     {r.diagnostico_tecnico && <div className="text-slate-300"><strong>Diagnóstico:</strong> {r.diagnostico_tecnico}</div>}
-                    <div className="text-slate-400"><strong>Técnico:</strong> {r.tecnico_asignado}</div>
+                    <div className="text-slate-400"><strong>Técnico:</strong>{' '}
+                      <button type="button" onClick={() => verTecnico(r.tecnico_asignado)} className="text-amber-400 hover:underline">{r.tecnico_asignado}</button>
+                    </div>
                     {r.imei && <div className="text-slate-400 font-mono break-all"><strong>IMEI:</strong> {r.imei}</div>}
                   </div>
 
@@ -514,6 +571,8 @@ export default function Taller({ config, onDataChange }) {
           })}
         </div>
       )}
+
+      </>)}
 
       {/* Ventana de presupuesto / orden */}
       {showModal && (
@@ -682,8 +741,8 @@ export default function Taller({ config, onDataChange }) {
                 <div>
                   <label className={labelCls}>Técnico / Taller</label>
                   <select value={form.tecnico_asignado} onChange={e => setForm({ ...form, tecnico_asignado: e.target.value })} className={inputCls}>
-                    {!TECNICOS.includes(form.tecnico_asignado) && <option value={form.tecnico_asignado}>{form.tecnico_asignado}</option>}
-                    {TECNICOS.map(t => <option key={t} value={t}>{t}</option>)}
+                    {!nombresTecnicos.includes(form.tecnico_asignado) && <option value={form.tecnico_asignado}>{form.tecnico_asignado}</option>}
+                    {nombresTecnicos.map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </div>
                 <div>

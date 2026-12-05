@@ -36,6 +36,24 @@ async function getPool() {
       pool.query("ALTER TABLE caja_movimientos ADD COLUMN IF NOT EXISTS saldo_anterior NUMERIC").catch(() => {});
       // Detalle del presupuesto de servicio técnico (renglones, moneda, validez y garantía en JSON)
       await pool.query("ALTER TABLE reparaciones ADD COLUMN IF NOT EXISTS presupuesto_detalle TEXT").catch(() => {});
+      // Técnicos del servicio técnico (perfil de cada uno)
+      await pool.query(`CREATE TABLE IF NOT EXISTS tecnicos (
+        id SERIAL PRIMARY KEY,
+        nombre VARCHAR(120) NOT NULL UNIQUE,
+        telefono VARCHAR(60),
+        especialidad VARCHAR(200),
+        notas TEXT,
+        activo BOOLEAN DEFAULT TRUE,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )`).catch(() => {});
+      // La primera vez se cargan los técnicos que ya se usaban en las órdenes.
+      await pool.query(`INSERT INTO tecnicos (nombre)
+        SELECT DISTINCT n FROM (
+          SELECT unnest(ARRAY['Taller Interno','Rosario Técnica','Apple Becker','Huevo y Alegre']) AS n
+          UNION SELECT TRIM(tecnico_asignado) FROM reparaciones WHERE COALESCE(TRIM(tecnico_asignado),'') <> ''
+        ) t
+        WHERE NOT EXISTS (SELECT 1 FROM tecnicos)
+        ON CONFLICT (nombre) DO NOTHING`).catch(() => {});
     } catch (e) {
       console.warn("PostgreSQL connection failed, using in-memory store:", e.message);
       pool = null;
@@ -1892,6 +1910,85 @@ app.delete("/api/reparaciones/:id", async (req, res) => {
     }
   }
   res.json({ success: true });
+});
+
+// ===================== TÉCNICOS =====================
+const TECNICOS_DEFAULT = ["Taller Interno", "Rosario Técnica", "Apple Becker", "Huevo y Alegre"]
+  .map((nombre, i) => ({ id: i + 1, nombre, telefono: "", especialidad: "", notas: "", activo: true }));
+
+app.get("/api/tecnicos", async (req, res) => {
+  try {
+    const r = await q("SELECT * FROM tecnicos ORDER BY activo DESC, nombre");
+    return res.json(r.rows.map(numericize));
+  } catch (e) {
+    res.json(memStore.tecnicos || TECNICOS_DEFAULT);
+  }
+});
+
+function datosTecnico(b) {
+  return {
+    nombre: String(b.nombre || "").trim(),
+    telefono: String(b.telefono || "").trim(),
+    especialidad: String(b.especialidad || "").trim(),
+    notas: String(b.notas || "").trim(),
+    activo: b.activo === undefined ? true : !!b.activo
+  };
+}
+
+app.post("/api/tecnicos", async (req, res) => {
+  const t = datosTecnico(req.body || {});
+  if (!t.nombre) return res.status(400).json({ success: false, error: "Falta el nombre" });
+  try {
+    const r = await q(
+      `INSERT INTO tecnicos (nombre, telefono, especialidad, notas, activo) VALUES ($1,$2,$3,$4,TRUE)
+       ON CONFLICT (nombre) DO UPDATE SET activo=TRUE, telefono=COALESCE(NULLIF(EXCLUDED.telefono,''), tecnicos.telefono),
+         especialidad=COALESCE(NULLIF(EXCLUDED.especialidad,''), tecnicos.especialidad), notas=COALESCE(NULLIF(EXCLUDED.notas,''), tecnicos.notas)
+       RETURNING *`,
+      [t.nombre, t.telefono, t.especialidad, t.notas]
+    );
+    return res.json({ success: true, tecnico: numericize(r.rows[0]) });
+  } catch (e) {
+    return res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.put("/api/tecnicos/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  const t = datosTecnico(req.body || {});
+  if (!t.nombre) return res.status(400).json({ success: false, error: "Falta el nombre" });
+  try {
+    const antes = await q("SELECT nombre FROM tecnicos WHERE id=$1", [id]);
+    if (!antes.rows[0]) return res.status(404).json({ success: false, error: "No existe" });
+    const r = await q(
+      "UPDATE tecnicos SET nombre=$1, telefono=$2, especialidad=$3, notas=$4, activo=$5 WHERE id=$6 RETURNING *",
+      [t.nombre, t.telefono, t.especialidad, t.notas, t.activo, id]
+    );
+    // Si cambió el nombre, las órdenes del técnico pasan al nombre nuevo.
+    if (antes.rows[0].nombre !== t.nombre) {
+      await q("UPDATE reparaciones SET tecnico_asignado=$1 WHERE tecnico_asignado=$2", [t.nombre, antes.rows[0].nombre]);
+    }
+    return res.json({ success: true, tecnico: numericize(r.rows[0]) });
+  } catch (e) {
+    return res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+// Si el técnico tiene arreglos se lo da de baja (se guarda el historial); si no, se borra.
+app.delete("/api/tecnicos/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  try {
+    const t = await q("SELECT nombre FROM tecnicos WHERE id=$1", [id]);
+    if (!t.rows[0]) return res.json({ success: true });
+    const usados = await q("SELECT COUNT(*)::int AS n FROM reparaciones WHERE tecnico_asignado=$1", [t.rows[0].nombre]);
+    if (usados.rows[0].n > 0) {
+      await q("UPDATE tecnicos SET activo=FALSE WHERE id=$1", [id]);
+      return res.json({ success: true, dadoDeBaja: true });
+    }
+    await q("DELETE FROM tecnicos WHERE id=$1", [id]);
+    return res.json({ success: true, borrado: true });
+  } catch (e) {
+    return res.status(500).json({ success: false, error: e.message });
+  }
 });
 
 app.get("/api/gastos-fijos", async (req, res) => {
