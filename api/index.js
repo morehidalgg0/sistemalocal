@@ -34,6 +34,8 @@ async function getPool() {
       client.release();
       isPostgresAvailable = true;
       pool.query("ALTER TABLE caja_movimientos ADD COLUMN IF NOT EXISTS saldo_anterior NUMERIC").catch(() => {});
+      // Detalle del presupuesto de servicio técnico (renglones, moneda, validez y garantía en JSON)
+      await pool.query("ALTER TABLE reparaciones ADD COLUMN IF NOT EXISTS presupuesto_detalle TEXT").catch(() => {});
     } catch (e) {
       console.warn("PostgreSQL connection failed, using in-memory store:", e.message);
       pool = null;
@@ -1805,7 +1807,8 @@ app.post("/api/reparaciones", async (req, res) => {
     total_presupuesto_pesos: parseFloat(b.total_presupuesto_pesos) || 0,
     estado: b.estado || "En Taller",
     pagado: b.pagado || false,
-    observaciones: b.observaciones || ""
+    observaciones: b.observaciones || "",
+    presupuesto_detalle: b.presupuesto_detalle || null
   };
   memStore.reparaciones = [newRep, ...(memStore.reparaciones || [])];
 
@@ -1813,8 +1816,8 @@ app.post("/api/reparaciones", async (req, res) => {
     await getPool();
     if (isPostgresAvailable) {
       try {
-        const cols = "fecha_ingreso, equipo, imei, cliente_nombre, cliente_telefono, problema_reportado, diagnostico_tecnico, tecnico_asignado, costo_repuesto_usd, costo_repuesto_pesos, mano_obra_usd, mano_obra_pesos, total_presupuesto_usd, total_presupuesto_pesos, estado, pagado, observaciones";
-        const vals = [newRep.fecha_ingreso, newRep.equipo, newRep.imei, newRep.cliente_nombre, newRep.cliente_telefono, newRep.problema_reportado, newRep.diagnostico_tecnico, newRep.tecnico_asignado, newRep.costo_repuesto_usd, newRep.costo_repuesto_pesos, newRep.mano_obra_usd, newRep.mano_obra_pesos, newRep.total_presupuesto_usd, newRep.total_presupuesto_pesos, newRep.estado, newRep.pagado, newRep.observaciones || ""];
+        const cols = "fecha_ingreso, equipo, imei, cliente_nombre, cliente_telefono, problema_reportado, diagnostico_tecnico, tecnico_asignado, costo_repuesto_usd, costo_repuesto_pesos, mano_obra_usd, mano_obra_pesos, total_presupuesto_usd, total_presupuesto_pesos, estado, pagado, observaciones, presupuesto_detalle";
+        const vals = [newRep.fecha_ingreso, newRep.equipo, newRep.imei, newRep.cliente_nombre, newRep.cliente_telefono, newRep.problema_reportado, newRep.diagnostico_tecnico, newRep.tecnico_asignado, newRep.costo_repuesto_usd, newRep.costo_repuesto_pesos, newRep.mano_obra_usd, newRep.mano_obra_pesos, newRep.total_presupuesto_usd, newRep.total_presupuesto_pesos, newRep.estado, newRep.pagado, newRep.observaciones || "", newRep.presupuesto_detalle];
         const ph = vals.map((_, i) => "$" + (i + 1)).join(", ");
         const r = await q(`INSERT INTO reparaciones (${cols}) VALUES (${ph}) RETURNING id`, vals);
         if (r.rows && r.rows[0]) newRep.id = r.rows[0].id;
@@ -1827,35 +1830,68 @@ app.post("/api/reparaciones", async (req, res) => {
   res.json({ success: true, reparacion: newRep });
 });
 
+// Actualiza solo los campos que se mandan (ej. cambiar el estado no borra el resto de la orden).
+const CAMPOS_REPARACION = [
+  "equipo", "imei", "cliente_nombre", "cliente_telefono", "problema_reportado", "diagnostico_tecnico",
+  "tecnico_asignado", "costo_repuesto_usd", "costo_repuesto_pesos", "mano_obra_usd", "mano_obra_pesos",
+  "total_presupuesto_usd", "total_presupuesto_pesos", "estado", "pagado", "observaciones", "presupuesto_detalle"
+];
+const CAMPOS_REPARACION_NUM = new Set(["costo_repuesto_usd", "costo_repuesto_pesos", "mano_obra_usd", "mano_obra_pesos", "total_presupuesto_usd", "total_presupuesto_pesos"]);
+
 app.put("/api/reparaciones/:id", async (req, res) => {
   const id = parseInt(req.params.id);
-  const b = req.body;
+  const b = req.body || {};
+  const cambios = {};
+  for (const k of CAMPOS_REPARACION) {
+    if (b[k] === undefined) continue;
+    if (CAMPOS_REPARACION_NUM.has(k)) cambios[k] = parseFloat(b[k]) || 0;
+    else if (k === "pagado") cambios[k] = !!b[k];
+    else cambios[k] = b[k] === null ? null : String(b[k]);
+  }
+  if (cambios.estado === "Entregado y Cobrado") cambios.pagado = true;
+
   const idx = (memStore.reparaciones || []).findIndex(r => r.id === id);
   if (idx !== -1) {
-    memStore.reparaciones[idx] = { ...memStore.reparaciones[idx], ...b };
+    memStore.reparaciones[idx] = { ...memStore.reparaciones[idx], ...cambios };
   }
 
-  if (process.env.DATABASE_URL) {
+  const keys = Object.keys(cambios);
+  if (keys.length && process.env.DATABASE_URL) {
     await getPool();
     if (isPostgresAvailable) {
       try {
-        const r = memStore.reparaciones[idx] || { ...b, id };
-        const colsUpdate = "equipo=$1, imei=$2, cliente_nombre=$3, cliente_telefono=$4, problema_reportado=$5, diagnostico_tecnico=$6, tecnico_asignado=$7, costo_repuesto_usd=$8, costo_repuesto_pesos=$9, mano_obra_usd=$10, mano_obra_pesos=$11, total_presupuesto_usd=$12, total_presupuesto_pesos=$13, estado=$14, pagado=$15, observaciones=$16, updated_at=CURRENT_TIMESTAMP";
-        const valsUpdate = [r.equipo, r.imei || "", r.cliente_nombre || "", r.cliente_telefono || "", r.problema_reportado || "", r.diagnostico_tecnico || "", r.tecnico_asignado || "Taller Central", parseFloat(r.costo_repuesto_usd) || 0, parseFloat(r.costo_repuesto_pesos) || 0, parseFloat(r.mano_obra_usd) || 0, parseFloat(r.mano_obra_pesos) || 0, parseFloat(r.total_presupuesto_usd) || 0, parseFloat(r.total_presupuesto_pesos) || 0, r.estado || "En Taller", !!r.pagado, r.observaciones || ""];
-        const upd = await q(`UPDATE reparaciones SET ${colsUpdate} WHERE id=${id}`, valsUpdate);
-        if (upd.rowCount === 0) {
-          const cols = "id, fecha_ingreso, equipo, imei, cliente_nombre, cliente_telefono, problema_reportado, diagnostico_tecnico, tecnico_asignado, costo_repuesto_usd, costo_repuesto_pesos, mano_obra_usd, mano_obra_pesos, total_presupuesto_usd, total_presupuesto_pesos, estado, pagado, observaciones";
-          const vals = [id, r.fecha_ingreso || new Date().toISOString(), ...valsUpdate];
+        const sets = keys.map((k, i) => `${k}=$${i + 1}`).join(", ");
+        const extra = cambios.estado === "Entregado y Cobrado" ? ", fecha_egreso=COALESCE(fecha_egreso, CURRENT_TIMESTAMP)" : "";
+        const upd = await q(`UPDATE reparaciones SET ${sets}, updated_at=CURRENT_TIMESTAMP${extra} WHERE id=$${keys.length + 1} RETURNING *`, [...keys.map(k => cambios[k]), id]);
+        if (upd.rows && upd.rows[0]) return res.json({ success: true, reparacion: numericize(upd.rows[0]) });
+        // La orden solo existía en los datos de ejemplo: se guarda completa en la base.
+        const r = memStore.reparaciones[idx];
+        if (r && r.equipo) {
+          const cols = ["id", "fecha_ingreso", ...CAMPOS_REPARACION];
+          const vals = [id, r.fecha_ingreso || new Date().toISOString(), ...CAMPOS_REPARACION.map(k => (r[k] === undefined ? null : r[k]))];
           const ph = vals.map((_, i) => "$" + (i + 1)).join(", ");
-          await q(`INSERT INTO reparaciones (${cols}) VALUES (${ph}) ON CONFLICT (id) DO NOTHING`, vals).catch(() => {});
+          await q(`INSERT INTO reparaciones (${cols.join(", ")}) VALUES (${ph}) ON CONFLICT (id) DO NOTHING`, vals).catch(() => {});
         }
       } catch (e) {
         console.warn("PG update reparacion:", e.message);
+        return res.status(500).json({ success: false, error: e.message });
       }
     }
   }
 
-  return res.json({ success: true, reparacion: memStore.reparaciones[idx] });
+  return res.json({ success: true, reparacion: memStore.reparaciones[idx] || { id, ...cambios } });
+});
+
+app.delete("/api/reparaciones/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  memStore.reparaciones = (memStore.reparaciones || []).filter(r => r.id !== id);
+  if (process.env.DATABASE_URL) {
+    await getPool();
+    if (isPostgresAvailable) {
+      await q("DELETE FROM reparaciones WHERE id=$1", [id]).catch(() => {});
+    }
+  }
+  res.json({ success: true });
 });
 
 app.get("/api/gastos-fijos", async (req, res) => {
