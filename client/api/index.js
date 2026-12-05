@@ -36,6 +36,11 @@ async function getPool() {
       pool.query("ALTER TABLE caja_movimientos ADD COLUMN IF NOT EXISTS saldo_anterior NUMERIC").catch(() => {});
       // Detalle del presupuesto de servicio técnico (renglones, moneda, validez y garantía en JSON)
       await pool.query("ALTER TABLE reparaciones ADD COLUMN IF NOT EXISTS presupuesto_detalle TEXT").catch(() => {});
+      // Origen de un celular: comprado a proveedor o recibido en parte de pago de un cliente
+      await pool.query(`ALTER TABLE dispositivos
+        ADD COLUMN IF NOT EXISTS origen_tipo VARCHAR(20),
+        ADD COLUMN IF NOT EXISTS cliente_origen_nombre VARCHAR(150),
+        ADD COLUMN IF NOT EXISTS cliente_origen_telefono VARCHAR(60)`).catch(() => {});
       // Una orden puede tener varios técnicos ("Ana + Beto"): el campo pasa a texto sin límite.
       await pool.query("ALTER TABLE reparaciones ALTER COLUMN tecnico_asignado TYPE TEXT").catch(() => {});
       // Técnicos del servicio técnico (perfil de cada uno)
@@ -598,6 +603,22 @@ app.get("/api/dispositivos", async (req, res) => {
   }
 });
 
+// Guarda de dónde vino el celular (proveedor o parte de pago de un cliente).
+function datosOrigen(b) {
+  const parte = b.origen_tipo === "parte_pago";
+  return {
+    origen_tipo: parte ? "parte_pago" : "proveedor",
+    cliente_origen_nombre: parte ? String(b.cliente_origen_nombre || "").trim() : "",
+    cliente_origen_telefono: parte ? String(b.cliente_origen_telefono || "").trim() : ""
+  };
+}
+async function guardarOrigen(id, b) {
+  if (!id || b.origen_tipo === undefined) return;
+  const o = datosOrigen(b);
+  await q("UPDATE dispositivos SET origen_tipo=$1, cliente_origen_nombre=$2, cliente_origen_telefono=$3 WHERE id=$4",
+    [o.origen_tipo, o.cliente_origen_nombre, o.cliente_origen_telefono, id]).catch(e => console.warn("PG origen dispositivo:", e.message));
+}
+
 app.post("/api/dispositivos", async (req, res) => {
   const b = req.body;
   const newDisp = {
@@ -617,7 +638,8 @@ app.post("/api/dispositivos", async (req, res) => {
     estado: b.estado || "En Stock",
     cliente_senia: b.cliente_senia || "",
     monto_senia: parseFloat(b.monto_senia) || 0,
-    detalles: b.detalles || ""
+    detalles: b.detalles || "",
+    ...datosOrigen(b)
   };
   memStore.dispositivos = [newDisp, ...(memStore.dispositivos || [])];
 
@@ -630,6 +652,7 @@ app.post("/api/dispositivos", async (req, res) => {
         const ph = vals.map((_, i) => "$" + (i + 1)).join(", ");
         const r = await q(`INSERT INTO dispositivos (${cols}) VALUES (${ph}) RETURNING id`, vals);
         if (r.rows && r.rows[0]) newDisp.id = r.rows[0].id;
+        await guardarOrigen(newDisp.id, b);
       } catch (e) {
         console.warn("PG insert dispositivo:", e.message);
       }
@@ -661,6 +684,7 @@ app.put("/api/dispositivos/:id", async (req, res) => {
           const ph = vals.map((_, i) => "$" + (i + 1)).join(", ");
           await q(`INSERT INTO dispositivos (${cols}) VALUES (${ph}) ON CONFLICT (id) DO NOTHING`, vals).catch(() => {});
         }
+        await guardarOrigen(id, b);
       } catch (e) {
         console.warn("PG update dispositivo:", e.message);
       }

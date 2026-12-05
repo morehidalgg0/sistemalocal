@@ -1,6 +1,7 @@
 import fallbackData from "../data/fallbackData";
 import React, { useState, useEffect } from 'react';
-import { Smartphone, Plus, Search, Filter, Battery, ShieldAlert, CheckCircle, Tag, Edit2, Trash2, X } from 'lucide-react';
+import { Smartphone, Plus, Search, Filter, Battery, ShieldAlert, CheckCircle, Tag, Edit2, Trash2, X, MessageCircle } from 'lucide-react';
+import { telefonoWhatsApp } from './Taller';
 
 const ORIGENES_FIJOS = ['Lucas Moroni', 'Victor Diaz', 'Garden', 'Stock'];
 
@@ -84,8 +85,15 @@ export default function Dispositivos({ config, onDataChange }) {
     proveedor: 'Garden',
     afectar_cc: true,
     estado: 'En Stock',
-    detalles: ''
+    detalles: '',
+    // Origen: comprado a un proveedor o recibido en parte de pago de un cliente
+    origen_tipo: 'proveedor',
+    cliente_origen_nombre: '',
+    cliente_origen_telefono: ''
   };
+
+  const [errorForm, setErrorForm] = useState('');
+  const esParteDePago = (d) => d && d.origen_tipo === 'parte_pago';
 
   const [formData, setFormData] = useState(initialForm);
 
@@ -108,6 +116,7 @@ export default function Dispositivos({ config, onDataChange }) {
   const handleOpenCreate = () => {
     setEditingId(null);
     setFormData(initialForm);
+    setErrorForm('');
     setShowModal(true);
   };
 
@@ -123,11 +132,15 @@ export default function Dispositivos({ config, onDataChange }) {
       costo_usd: d.costo_usd !== undefined ? d.costo_usd : '',
       costo_reparacion_usd: d.costo_reparacion_usd !== undefined ? d.costo_reparacion_usd : '',
       precio_sugerido_usd: d.precio_sugerido_usd !== undefined ? d.precio_sugerido_usd : '',
-      proveedor: d.proveedor || 'Garden',
+      proveedor: esParteDePago(d) ? 'Garden' : (d.proveedor || 'Garden'),
       afectar_cc: false,
       estado: d.estado || 'En Stock',
-      detalles: d.detalles || ''
+      detalles: d.detalles || '',
+      origen_tipo: esParteDePago(d) ? 'parte_pago' : 'proveedor',
+      cliente_origen_nombre: d.cliente_origen_nombre || '',
+      cliente_origen_telefono: d.cliente_origen_telefono || ''
     });
+    setErrorForm('');
     setShowModal(true);
   };
 
@@ -146,6 +159,12 @@ export default function Dispositivos({ config, onDataChange }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const parte = formData.origen_tipo === 'parte_pago';
+    if (parte && (!formData.cliente_origen_nombre.trim() || !formData.cliente_origen_telefono.trim())) {
+      setErrorForm('Completá nombre, apellido y celular del cliente que lo dejó en parte de pago.');
+      return;
+    }
+    setErrorForm('');
     try {
       const url = editingId ? `/api/dispositivos/${editingId}` : '/api/dispositivos';
       const method = editingId ? 'PUT' : 'POST';
@@ -155,6 +174,8 @@ export default function Dispositivos({ config, onDataChange }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...formData,
+          proveedor: parte ? 'Parte de pago' : formData.proveedor,
+          afectar_cc: parte ? false : formData.afectar_cc,
           costo_usd: parseFloat(formData.costo_usd) || 0,
           costo_reparacion_usd: parseFloat(formData.costo_reparacion_usd) || 0,
           precio_sugerido_usd: parseFloat(formData.precio_sugerido_usd) || 0,
@@ -179,7 +200,9 @@ export default function Dispositivos({ config, onDataChange }) {
       d.modelo.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (d.imei && d.imei.includes(searchTerm)) ||
       (d.color && d.color.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (d.proveedor && d.proveedor.toLowerCase().includes(searchTerm.toLowerCase()));
+      (d.proveedor && d.proveedor.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (d.cliente_origen_nombre && d.cliente_origen_nombre.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (d.cliente_origen_telefono && d.cliente_origen_telefono.includes(searchTerm));
     
     if (filterEstado === 'ALL') return matchesSearch && d.estado !== 'Vendido';
     return matchesSearch && d.estado === filterEstado;
@@ -366,7 +389,22 @@ export default function Dispositivos({ config, onDataChange }) {
                   </div>
 
                   <div className="mt-3 pt-3 border-t border-slate-800/60 flex items-center justify-between">
-                    <span className="text-[11px] text-slate-400">Prov: <strong className="text-slate-300">{d.proveedor || 'Sin Prov.'}</strong></span>
+                    {esParteDePago(d) ? (
+                      <span className="text-[11px] text-slate-400 min-w-0">
+                        <span className="text-amber-400 font-semibold">Parte de pago:</span>{' '}
+                        <strong className="text-slate-300">{d.cliente_origen_nombre || 'Cliente'}</strong>
+                        {d.cliente_origen_telefono && (
+                          telefonoWhatsApp(d.cliente_origen_telefono) ? (
+                            <a href={`https://wa.me/${telefonoWhatsApp(d.cliente_origen_telefono)}`} target="_blank" rel="noreferrer"
+                              className="ml-1 inline-flex items-center gap-0.5 text-emerald-400 hover:underline" title="Escribirle por WhatsApp">
+                              <MessageCircle className="w-3 h-3" />{d.cliente_origen_telefono}
+                            </a>
+                          ) : <span className="ml-1">{d.cliente_origen_telefono}</span>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">Prov: <strong className="text-slate-300">{d.proveedor || 'Sin Prov.'}</strong></span>
+                    )}
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => handleOpenEdit(d)}
@@ -487,7 +525,7 @@ export default function Dispositivos({ config, onDataChange }) {
 
               <div className="grid grid-cols-3 gap-3 bg-slate-800/40 p-3.5 rounded-xl border border-slate-800">
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Costo Compra (USD) *</label>
+                  <label className="block text-xs text-slate-400 mb-1">{formData.origen_tipo === 'parte_pago' ? 'Valor tomado (USD) *' : 'Costo Compra (USD) *'}</label>
                   <input
                     type="number"
                     step="any"
@@ -524,9 +562,47 @@ export default function Dispositivos({ config, onDataChange }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">¿De dónde viene el equipo?</label>
+                <div className="grid grid-cols-2 rounded-xl border border-slate-700 overflow-hidden text-xs sm:text-sm font-semibold">
+                  {[['proveedor', 'Compra a proveedor'], ['parte_pago', 'Parte de pago (cliente)']].map(([id, l]) => (
+                    <button key={id} type="button" onClick={() => setFormData({ ...formData, origen_tipo: id })}
+                      className={`px-3 py-2 ${formData.origen_tipo === id ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-slate-200'}`}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {formData.origen_tipo === 'parte_pago' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-amber-500/5 border border-amber-500/20 p-3.5 rounded-xl">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Nombre y apellido del cliente *</label>
+                    <input
+                      value={formData.cliente_origen_nombre}
+                      onChange={e => setFormData({ ...formData, cliente_origen_nombre: e.target.value })}
+                      placeholder="ej. Juan Pérez"
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Celular del cliente *</label>
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={formData.cliente_origen_telefono}
+                      onChange={e => setFormData({ ...formData, cliente_origen_telefono: e.target.value })}
+                      placeholder="ej. 223 512-3456"
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {formData.origen_tipo !== 'parte_pago' && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Proveedor / Origen</label>
+                  <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Proveedor</label>
                   {origenes.includes(formData.proveedor) ? (
                     <select
                       value={formData.proveedor}
@@ -584,6 +660,7 @@ export default function Dispositivos({ config, onDataChange }) {
                     </div>
                   )}
                 </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Estado</label>
@@ -600,7 +677,7 @@ export default function Dispositivos({ config, onDataChange }) {
                 </div>
               </div>
 
-              {!editingId && (
+              {!editingId && formData.origen_tipo !== 'parte_pago' && (
                 <div className="flex items-center gap-2 p-2 bg-slate-800/40 rounded-xl">
                   <input
                     type="checkbox"
@@ -625,6 +702,8 @@ export default function Dispositivos({ config, onDataChange }) {
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
                 ></textarea>
               </div>
+
+              {errorForm && <div className="text-sm text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2">{errorForm}</div>}
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
                 <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-slate-400 text-sm">Cancelar</button>
