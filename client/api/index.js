@@ -619,6 +619,41 @@ async function guardarOrigen(id, b) {
     [o.origen_tipo, o.cliente_origen_nombre, o.cliente_origen_telefono, id]).catch(e => console.warn("PG origen dispositivo:", e.message));
 }
 
+// Al ingresar un celular comprado a un proveedor, suma su costo a la cuenta corriente del proveedor
+// (movimiento "Ingreso de equipo"). Si el proveedor no tiene cuenta, la crea solo si se pidió (crear_cc).
+async function sumarCostoACuentaProveedor(disp, b) {
+  if (!b.afectar_cc || b.origen_tipo === "parte_pago") return null;
+  const proveedor = String(b.proveedor || "").trim();
+  const costo = parseFloat(b.costo_usd) || 0;
+  if (!proveedor || costo <= 0 || proveedor.toLowerCase() === "stock") return null;
+
+  let ent = (await q("SELECT * FROM entidades_cc WHERE LOWER(TRIM(nombre)) = LOWER($1) ORDER BY id LIMIT 1", [proveedor])).rows[0];
+  let creada = false;
+  if (!ent) {
+    if (!b.crear_cc) return null;
+    ent = (await q(
+      "INSERT INTO entidades_cc (nombre, tipo, moneda_principal, saldo_adeudado, notas) VALUES ($1, 'PROVEEDOR', 'USD', 0, $2) RETURNING *",
+      [proveedor, "Creada al ingresar un equipo en Stock Celulares"]
+    )).rows[0];
+    creada = true;
+  }
+  const moneda = ent.moneda_principal || "USD";
+  const cotiz = parseFloat(b.cotizacion) || 0;
+  const monto = moneda === "ARS" && cotiz > 0 ? Math.round(costo * cotiz) : costo;
+  const concepto = [disp.modelo, disp.capacidad, disp.color].filter(Boolean).join(" ") + (disp.imei ? ` (IMEI ${disp.imei})` : "");
+  const upd = await q(
+    "UPDATE entidades_cc SET saldo_adeudado = COALESCE(saldo_adeudado, 0) + $1 WHERE id=$2 RETURNING saldo_adeudado",
+    [monto, ent.id]
+  );
+  const nuevoSaldo = parseFloat(upd.rows[0].saldo_adeudado) || 0;
+  await q(
+    `INSERT INTO movimientos_cc (entidad_id, fecha, tipo, concepto, monto, moneda, saldo_resultante, dispositivo_id, observaciones)
+     VALUES ($1, CURRENT_TIMESTAMP, 'ENTREGA_EQUIPO', $2, $3, $4, $5, $6, $7)`,
+    [ent.id, concepto || "Equipo", monto, moneda, nuevoSaldo, disp.id || null, "Cargado desde Stock Celulares"]
+  );
+  return { entidad: ent.nombre, monto, moneda, saldo: nuevoSaldo, creada };
+}
+
 app.post("/api/dispositivos", async (req, res) => {
   const b = req.body;
   const newDisp = {
@@ -642,6 +677,7 @@ app.post("/api/dispositivos", async (req, res) => {
     ...datosOrigen(b)
   };
   memStore.dispositivos = [newDisp, ...(memStore.dispositivos || [])];
+  let cuentaCorriente = null;
 
   if (process.env.DATABASE_URL) {
     await getPool();
@@ -653,13 +689,19 @@ app.post("/api/dispositivos", async (req, res) => {
         const r = await q(`INSERT INTO dispositivos (${cols}) VALUES (${ph}) RETURNING id`, vals);
         if (r.rows && r.rows[0]) newDisp.id = r.rows[0].id;
         await guardarOrigen(newDisp.id, b);
+        try {
+          cuentaCorriente = await sumarCostoACuentaProveedor(newDisp, b);
+        } catch (e) {
+          console.warn("Cuenta corriente al ingresar equipo:", e.message);
+          cuentaCorriente = { error: true };
+        }
       } catch (e) {
         console.warn("PG insert dispositivo:", e.message);
       }
     }
   }
 
-  res.json({ success: true, dispositivo: newDisp });
+  res.json({ success: true, dispositivo: newDisp, cuentaCorriente });
 });
 
 app.put("/api/dispositivos/:id", async (req, res) => {

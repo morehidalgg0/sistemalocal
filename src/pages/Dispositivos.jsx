@@ -93,6 +93,13 @@ export default function Dispositivos({ config, onDataChange }) {
   };
 
   const [errorForm, setErrorForm] = useState('');
+  const [cuentas, setCuentas] = useState([]);     // cuentas corrientes, para saber si el proveedor tiene una
+  const [crearCC, setCrearCC] = useState(false);  // crear la cuenta del proveedor si no existe
+  const [aviso, setAviso] = useState('');          // mensaje después de guardar
+
+  const cargarCuentas = () =>
+    fetch('/api/cuentas-corrientes').then(r => (r.ok ? r.json() : [])).then(d => setCuentas(Array.isArray(d) ? d : [])).catch(() => {});
+  const cuentaDe = (nombre) => cuentas.find(c => String(c.nombre || '').trim().toLowerCase() === String(nombre || '').trim().toLowerCase());
   const esParteDePago = (d) => d && d.origen_tipo === 'parte_pago';
 
   const [formData, setFormData] = useState(initialForm);
@@ -117,6 +124,8 @@ export default function Dispositivos({ config, onDataChange }) {
     setEditingId(null);
     setFormData(initialForm);
     setErrorForm('');
+    setCrearCC(false);
+    cargarCuentas();
     setShowModal(true);
   };
 
@@ -176,6 +185,8 @@ export default function Dispositivos({ config, onDataChange }) {
           ...formData,
           proveedor: parte ? 'Parte de pago' : formData.proveedor,
           afectar_cc: parte ? false : formData.afectar_cc,
+          crear_cc: !parte && formData.afectar_cc && crearCC,
+          cotizacion: dolarCotiz,
           costo_usd: parseFloat(formData.costo_usd) || 0,
           costo_reparacion_usd: parseFloat(formData.costo_reparacion_usd) || 0,
           precio_sugerido_usd: parseFloat(formData.precio_sugerido_usd) || 0,
@@ -184,6 +195,14 @@ export default function Dispositivos({ config, onDataChange }) {
       });
 
       if (res.ok) {
+        const data = await res.clone().json().catch(() => ({}));
+        const cc = data && data.cuentaCorriente;
+        if (cc && cc.error) {
+          setAviso('El equipo se guardó, pero no se pudo sumar el costo a la cuenta corriente. Cargalo a mano en Cuentas Corrientes.');
+        } else if (cc && cc.entidad) {
+          const m = (n) => `${cc.moneda === 'ARS' ? '$' : 'US$'} ${Number(n).toLocaleString('es-AR')}`;
+          setAviso(`${cc.creada ? `Se creó la cuenta corriente de ${cc.entidad}. ` : ''}Se sumaron ${m(cc.monto)} a la cuenta de ${cc.entidad}: ahora le debemos ${m(cc.saldo)}.`);
+        }
         setShowModal(false);
         setEditingId(null);
         setFormData(initialForm);
@@ -428,6 +447,13 @@ export default function Dispositivos({ config, onDataChange }) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {aviso && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md bg-emerald-600 text-white text-sm rounded-xl shadow-2xl px-4 py-3 flex items-start gap-3">
+          <span className="flex-1">{aviso}</span>
+          <button onClick={() => setAviso('')} className="text-white/80 hover:text-white"><X className="w-4 h-4" /></button>
         </div>
       )}
 
@@ -677,20 +703,34 @@ export default function Dispositivos({ config, onDataChange }) {
                 </div>
               </div>
 
-              {!editingId && formData.origen_tipo !== 'parte_pago' && (
-                <div className="flex items-center gap-2 p-2 bg-slate-800/40 rounded-xl">
-                  <input
-                    type="checkbox"
-                    id="afectar_cc"
-                    checked={formData.afectar_cc}
-                    onChange={e => setFormData({ ...formData, afectar_cc: e.target.checked })}
-                    className="rounded bg-slate-700 text-indigo-600 focus:ring-0"
-                  />
-                  <label htmlFor="afectar_cc" className="text-xs text-slate-300">
-                    Añadir automáticamente el costo a la <strong>Cuenta Corriente de {formData.proveedor}</strong>
-                  </label>
-                </div>
-              )}
+              {!editingId && formData.origen_tipo !== 'parte_pago' && formData.proveedor.trim() && formData.proveedor.trim().toLowerCase() !== 'stock' && (() => {
+                const cta = cuentaDe(formData.proveedor);
+                const costo = parseFloat(formData.costo_usd) || 0;
+                return (
+                  <div className="p-2.5 bg-slate-800/40 rounded-xl space-y-1.5">
+                    <div className="flex items-start gap-2">
+                      <input
+                        type="checkbox"
+                        id="afectar_cc"
+                        checked={formData.afectar_cc && (!!cta || crearCC)}
+                        onChange={e => {
+                          setFormData({ ...formData, afectar_cc: e.target.checked });
+                          if (!cta) setCrearCC(e.target.checked);
+                        }}
+                        className="mt-0.5 rounded bg-slate-700 text-indigo-600 focus:ring-0"
+                      />
+                      <label htmlFor="afectar_cc" className="text-xs text-slate-300">
+                        {cta ? (
+                          <>Sumar {costo ? <strong>US$ {costo.toLocaleString('es-AR')}</strong> : 'el costo'} a la <strong>cuenta corriente de {cta.nombre}</strong>
+                            <span className="text-slate-500"> (hoy le debemos US$ {(parseFloat(cta.saldo_adeudado) || 0).toLocaleString('es-AR')})</span></>
+                        ) : (
+                          <><strong>{formData.proveedor.trim()}</strong> no tiene cuenta corriente. Marcá para <strong>crearla y sumarle el costo</strong>.</>
+                        )}
+                      </label>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Notas / Detalles Técnicos</label>
