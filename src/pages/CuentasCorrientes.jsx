@@ -79,6 +79,10 @@ export default function CuentasCorrientes({ config, onDataChange }) {
 
   const selectEntidad = async (entidad) => {
     setSelectedEntidad(entidad);
+    // En pantallas angostas el detalle queda debajo de la lista: lo mostramos.
+    if (window.innerWidth < 1280) {
+      setTimeout(() => document.getElementById('cc-detalle')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    }
     try {
       const res = await fetch(`/api/cuentas-corrientes/${entidad.id}/movimientos`);
       const movs = await res.json();
@@ -244,9 +248,9 @@ export default function CuentasCorrientes({ config, onDataChange }) {
       </div>
 
       {/* Grid Principal: Lista a la izquierda / Ficha a la derecha */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6">
         {/* Lista de Cuentas Corrientes */}
-        <div className="lg:col-span-4 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3 max-h-[75vh] overflow-y-auto">
+        <div className="xl:col-span-4 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3 max-h-[45vh] xl:max-h-[75vh] overflow-y-auto">
           <div className="text-xs font-bold text-slate-400 uppercase tracking-wider px-2">
             Cuentas Registradas ({entidadesFiltradas.length})
           </div>
@@ -301,7 +305,7 @@ export default function CuentasCorrientes({ config, onDataChange }) {
         </div>
 
         {/* Detalle y Libro de la Cuenta Corriente Seleccionada */}
-        <div className="lg:col-span-8 bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-6">
+        <div id="cc-detalle" className="xl:col-span-8 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-6 space-y-6 min-w-0 scroll-mt-20">
           {selectedEntidad ? (
             <>
               {/* Header de la Ficha */}
@@ -316,7 +320,7 @@ export default function CuentasCorrientes({ config, onDataChange }) {
                   <p className="text-xs text-slate-400 mt-1">{selectedEntidad.notas || 'Sin observaciones registradas.'}</p>
                 </div>
 
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                   <div className="bg-slate-800/80 px-4 py-2 rounded-xl border border-slate-700 text-right">
                     <div className="text-[10px] uppercase tracking-wider text-slate-400">
                       {textoSaldo(selectedEntidad.saldo_adeudado).etiqueta}

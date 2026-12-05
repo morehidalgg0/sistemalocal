@@ -277,7 +277,7 @@ export default function Dispositivos({ config, onDataChange }) {
           No se encontraron dispositivos con ese criterio.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filtered.map((d, index) => {
             const estadoColors = {
               'En Stock': 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',

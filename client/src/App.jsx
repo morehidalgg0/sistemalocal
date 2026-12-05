@@ -267,16 +267,16 @@ export default function App() {
       {sidebarOpen && (
         <div 
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm xl:hidden"
         />
       )}
 
       {/* Sidebar Navigation */}
       <aside className={`
-        fixed lg:static top-0 bottom-0 left-0 z-50
+        fixed xl:static top-0 bottom-0 left-0 z-50
         w-64 bg-slate-900 border-r border-slate-800/80 flex flex-col justify-between
         transform transition-transform duration-300 ease-in-out
-        ${sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}
+        ${sidebarOpen ? "translate-x-0" : "-translate-x-full xl:translate-x-0"}
       `}>
         <div>
           {/* Logo & Store Branding */}
@@ -292,7 +292,7 @@ export default function App() {
             </div>
             <button 
               onClick={() => setSidebarOpen(false)}
-              className="lg:hidden text-slate-400 hover:text-white"
+              className="xl:hidden text-slate-400 hover:text-white"
             >
               <X className="w-5 h-5" />
             </button>
@@ -362,22 +362,22 @@ export default function App() {
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto">
+      <main className="flex-1 flex flex-col min-w-0 h-screen h-[100dvh] overflow-y-auto">
         {/* Top Navbar */}
-        <header className="sticky top-0 z-30 bg-slate-950/80 backdrop-blur-md border-b border-slate-800/80 px-6 py-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 bg-slate-950/80 backdrop-blur-md border-b border-slate-800/80 px-3 sm:px-6 py-3 sm:py-3.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 text-slate-400 hover:text-white bg-slate-900 rounded-lg border border-slate-800"
+              className="xl:hidden p-2 text-slate-400 hover:text-white bg-slate-900 rounded-lg border border-slate-800"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="text-sm font-semibold text-slate-300">
+            <div className="text-sm font-semibold text-slate-300 truncate">
               {navItems.find(i => i.id === activeTab)?.label}
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 text-xs font-mono">
+          <div className="flex items-center gap-2 sm:gap-2.5 text-xs font-mono shrink-0">
             <button
               onClick={() => setTheme(t => (t === "dark" ? "light" : "dark"))}
               title={theme === "dark" ? "Cambiar a tema claro" : "Cambiar a tema oscuro"}
@@ -386,7 +386,7 @@ export default function App() {
               {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
             <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg text-slate-300">
-            <span>Dólar Blue:</span>
+            <span className="hidden sm:inline">Dólar Blue:</span><span className="sm:hidden">USD</span>
             <strong className="text-emerald-400">${config?.dolar_blue || "1480"}</strong>
             <button
               onClick={actualizarDolarManual}
@@ -405,7 +405,7 @@ export default function App() {
         </header>
 
         {/* Dynamic Page Rendering */}
-        <div className="p-6 w-full">
+        <div className="p-3 sm:p-6 w-full">
           {activeTab === "dashboard" && (
             <Dashboard 
               data={dashboardData} 

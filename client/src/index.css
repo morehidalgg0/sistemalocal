@@ -105,3 +105,17 @@ html.light .text-rose-400 { color: #e11d48; }
 
 /* Línea de accesorios/regalos en Ventas: en claro queda amarilla (text-amber-400/90 no la cubría) → texto oscuro */
 html.light .text-amber-400\/90 { color: rgb(var(--np-slate-100)); }
+/* ============ CELULAR Y VENTANAS ANGOSTAS ============ */
+@media (max-width: 640px) {
+  /* Tablas más compactas: menos relleno y letra un poco más chica */
+  main table th,
+  main table td {
+    padding: 0.5rem 0.625rem !important;
+    font-size: 0.8125rem;
+  }
+  /* Los títulos grandes de cada sección, un poco más chicos */
+  main h1.text-2xl, main h2.text-2xl, main h1.text-3xl, main h2.text-3xl {
+    font-size: 1.375rem;
+    line-height: 1.75rem;
+  }
+}
