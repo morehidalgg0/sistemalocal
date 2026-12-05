@@ -8,6 +8,7 @@ import {
   DollarSign, 
   Users, 
   CreditCard,
+  Receipt,
   Menu, 
   X,
   RefreshCw,
@@ -24,6 +25,7 @@ import Taller from "./pages/Taller";
 import Cajas from "./pages/Cajas";
 import CuentasCorrientes from "./pages/CuentasCorrientes";
 import GastosFinanzas from "./pages/GastosFinanzas";
+import Arca from "./pages/Arca";
 import Login from "./pages/Login";
 import fallbackData from "./data/fallbackData";
 
@@ -260,6 +262,7 @@ export default function App() {
     { id: "cajas", label: "Cajas & Bancos", icon: DollarSign },
     { id: "cc", label: "Cuentas Corrientes", icon: Users },
     { id: "gastos", label: "Gastos & Finanzas", icon: CreditCard },
+    { id: "arca", label: "Facturación ARCA", icon: Receipt },
   ];
 
   return (
@@ -457,6 +460,8 @@ export default function App() {
               onDataChange={fetchGlobalData} 
             />
           )}
+
+          {activeTab === "arca" && <Arca />}
 
           {activeTab === "gastos" && (
             <GastosFinanzas 

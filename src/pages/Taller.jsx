@@ -1,6 +1,7 @@
 import fallbackData from "../data/fallbackData";
 import React, { useState, useEffect, useMemo } from 'react';
-import { Wrench, Plus, Search, Pencil, Trash2, MessageCircle, X, Package, ClipboardList, Users } from 'lucide-react';
+import { Wrench, Plus, Search, Pencil, Trash2, MessageCircle, X, Package, ClipboardList, Users, Receipt } from 'lucide-react';
+import FacturarModal, { imprimirFactura } from './FacturarModal';
 import PanelTecnicos from './TecnicosPanel';
 
 // ===================== Estados de una orden =====================
@@ -164,6 +165,32 @@ export default function Taller({ config, onDataChange }) {
   const [vista, setVista] = useState('ordenes'); // 'ordenes' | 'tecnicos'
   const [perfilTecnico, setPerfilTecnico] = useState(null);
   const [tecnicos, setTecnicos] = useState([]);
+  const [facturando, setFacturando] = useState(null);
+  const [facturas, setFacturas] = useState({}); // id de orden -> factura emitida
+  const cargarFacturas = () =>
+    fetch('/api/arca/facturas?origen=reparacion').then(r => (r.ok ? r.json() : [])).then(d => {
+      const m = {};
+      (Array.isArray(d) ? d : []).forEach(f => { if (!m[f.origen_id]) m[f.origen_id] = f; });
+      setFacturas(m);
+    }).catch(() => {});
+  useEffect(() => { cargarFacturas(); }, []);
+  const abrirFactura = (r) => {
+    const det = leerDetalle(r);
+    const dolar = parseFloat(config?.dolar_blue) || 0;
+    const aPesos = (n) => (det.moneda === 'USD' ? n * dolar : n);
+    const items = (det.items || []).filter(i => num(i.precio) > 0).map(i => ({
+      descripcion: i.tipo === 'mano_obra' ? (i.descripcion || 'Mano de obra') + ` - ${r.equipo || ''}`.replace(/ - $/, '') : (i.descripcion || 'Repuesto'),
+      cantidad: num(i.cantidad) || 1,
+      precio: aPesos(num(i.precio)),
+    }));
+    setFacturando({
+      origen: 'reparacion',
+      origen_id: r.id,
+      cliente_nombre: r.cliente_nombre || '',
+      concepto: (det.items || []).some(i => i.tipo !== 'mano_obra' && num(i.precio) > 0) ? 3 : 2, // 2 = servicios, 3 = productos y servicios
+      items: items.length ? items : [{ descripcion: `Reparación ${r.equipo || ''}`.trim(), cantidad: 1, precio: aPesos(totalItems(det.items)) }],
+    });
+  };
 
   const dolarCotiz = num(config?.dolar_blue) || 1480;
 
@@ -564,6 +591,21 @@ export default function Taller({ config, onDataChange }) {
                       <MessageCircle className="w-4 h-4" />
                       {!wa ? 'Sin WhatsApp' : listo ? 'Avisar que está listo' : 'Enviar presupuesto'}
                     </button>
+                    {facturas[String(r.id)] ? (
+                      <button
+                        onClick={() => imprimirFactura(facturas[String(r.id)].id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-semibold rounded-lg border border-emerald-500/20 transition"
+                      >
+                        <Receipt className="w-3.5 h-3.5" /> {facturas[String(r.id)].tipo}
+                      </button>
+                    ) : (listo || r.estado === 'Entregado y Cobrado') && (
+                      <button
+                        onClick={() => abrirFactura(r)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-300 text-xs font-semibold rounded-lg border border-indigo-500/30 transition"
+                      >
+                        <Receipt className="w-3.5 h-3.5" /> Facturar
+                      </button>
+                    )}
                     <button
                       onClick={() => abrirEditar(r)}
                       className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 transition"
@@ -586,6 +628,10 @@ export default function Taller({ config, onDataChange }) {
       )}
 
       </>)}
+
+      {facturando && (
+        <FacturarModal inicial={facturando} onClose={() => setFacturando(null)} onEmitida={() => cargarFacturas()} />
+      )}
 
       {/* Ventana de presupuesto / orden */}
       {showModal && (

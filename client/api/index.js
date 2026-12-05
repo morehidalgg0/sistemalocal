@@ -8,6 +8,7 @@ import { fileURLToPath } from "url";
 import seedData from "./excelData.js";
 import { fetchDolarBlueMdp, obtenerDolarActual } from "./dolarService.js";
 import { installAuth } from "./auth.js";
+import { installArca } from "./arca.js";
 
 dotenv.config();
 
@@ -354,6 +355,9 @@ async function revertirDesglosePG(ref, itemDetalle, cajaFallback) {
 
 // Autenticación: protege /api/* y agrega /api/auth/*. Debe ir antes que las rutas.
 installAuth(app, q);
+
+// Facturación electrónica ARCA (ex AFIP)
+installArca(app, q);
 
 // Migraciones de datos antes de servir el resto de las rutas.
 app.use(async (req, res, next) => {

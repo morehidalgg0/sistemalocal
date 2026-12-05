@@ -1,6 +1,7 @@
 import fallbackData from "../data/fallbackData";
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { TrendingUp, Plus, DollarSign, Smartphone, User, CheckCircle2, ShieldCheck, Tag, Search, Check, Sparkles, Pencil, Trash2 } from 'lucide-react';
+import { TrendingUp, Plus, DollarSign, Smartphone, User, CheckCircle2, ShieldCheck, Tag, Search, Check, Sparkles, Pencil, Trash2, Receipt } from 'lucide-react';
+import FacturarModal, { imprimirFactura } from './FacturarModal';
 
 const Donut = ({ npPct, otrosPct }) => {
   const R = 54;
@@ -70,6 +71,15 @@ const fmtFecha = (iso) => {
   };
 
   const [ventas, setVentas] = useState([]);
+  const [facturando, setFacturando] = useState(null);
+  const [facturaDe, setFacturaDe] = useState({}); // id de venta -> factura emitida
+  const cargarFacturas = () =>
+    fetch('/api/arca/facturas?origen=venta').then(r => (r.ok ? r.json() : [])).then(d => {
+      const m = {};
+      (Array.isArray(d) ? d : []).forEach(f => { if (!m[f.origen_id]) m[f.origen_id] = f; });
+      setFacturaDe(m);
+    }).catch(() => {});
+  useEffect(() => { cargarFacturas(); }, []);
   const [mesSeleccionado, setMesSeleccionado] = useState(null);
   const [ordenVentas, setOrdenVentas] = useState('fecha_desc'); // 'fecha_desc' | 'fecha_asc'
   const mesInitRef = useRef(false);
@@ -627,6 +637,29 @@ setShowModal(true);
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-1">
+                        {facturaDe[String(v.id)] ? (
+                          <button
+                            onClick={() => imprimirFactura(facturaDe[String(v.id)].id)}
+                            title={`Ver ${facturaDe[String(v.id)].tipo} Nº ${facturaDe[String(v.id)].numero}`}
+                            className="px-2 py-1 rounded-lg text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 whitespace-nowrap"
+                          >
+                            Factura {String(facturaDe[String(v.id)].tipo || '').slice(-1)}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => setFacturando({
+                              origen: 'venta',
+                              origen_id: v.id,
+                              cliente_nombre: v.cliente_nombre && v.cliente_nombre !== 'Cliente Final' ? v.cliente_nombre : '',
+                              concepto: 1,
+                              items: [{ descripcion: v.item_detalle || 'Venta', cantidad: 1, precio: Number(v.precio_venta_pesos) || (Number(v.precio_venta_usd) || 0) * (Number(v.cotizacion_dolar) || 0) }],
+                            })}
+                            title="Emitir factura electrónica"
+                            className="p-2 rounded-lg text-slate-400 hover:text-indigo-400 hover:bg-indigo-500/10 transition"
+                          >
+                            <Receipt className="w-4 h-4" />
+                          </button>
+                        )}
                         <button
                           onClick={() => handleEditVenta(v)}
                           title="Editar venta"
@@ -1266,6 +1299,10 @@ setShowModal(true);
             </form>
           </div>
         </div>
+      )}
+
+      {facturando && (
+        <FacturarModal inicial={facturando} onClose={() => setFacturando(null)} onEmitida={() => cargarFacturas()} />
       )}
     </div>
   );
