@@ -147,15 +147,16 @@ export default function App() {
       } else {
         setDashboardData(calculateFallbackDashboard());
       }
-      if (resConf && resConf.config) {
-        setConfig(resConf.config);
-      } else {
-        setConfig(fallbackData.configuracion);
-      }
+      // La cotización del dólar la manda /api/dolar (guardada en el navegador):
+      // la configuración trae un valor viejo, así que no dejamos que lo pise.
+      const dolarGuardado = getDolarCache();
+      const conf = (resConf && resConf.config) ? resConf.config : fallbackData.configuracion;
+      setConfig(dolarGuardado ? { ...conf, dolar_blue: String(dolarGuardado.venta) } : conf);
     } catch (err) {
       console.warn("Using fallback dashboard data:", err);
       setDashboardData(calculateFallbackDashboard());
-      setConfig(fallbackData.configuracion);
+      const dolarGuardado = getDolarCache();
+      setConfig(dolarGuardado ? { ...fallbackData.configuracion, dolar_blue: String(dolarGuardado.venta) } : fallbackData.configuracion);
     } finally {
       setLoading(false);
     }
