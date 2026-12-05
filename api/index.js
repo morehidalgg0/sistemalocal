@@ -36,6 +36,8 @@ async function getPool() {
       pool.query("ALTER TABLE caja_movimientos ADD COLUMN IF NOT EXISTS saldo_anterior NUMERIC").catch(() => {});
       // Detalle del presupuesto de servicio técnico (renglones, moneda, validez y garantía en JSON)
       await pool.query("ALTER TABLE reparaciones ADD COLUMN IF NOT EXISTS presupuesto_detalle TEXT").catch(() => {});
+      // Una orden puede tener varios técnicos ("Ana + Beto"): el campo pasa a texto sin límite.
+      await pool.query("ALTER TABLE reparaciones ALTER COLUMN tecnico_asignado TYPE TEXT").catch(() => {});
       // Técnicos del servicio técnico (perfil de cada uno)
       await pool.query(`CREATE TABLE IF NOT EXISTS tecnicos (
         id SERIAL PRIMARY KEY,
@@ -50,7 +52,7 @@ async function getPool() {
       await pool.query(`INSERT INTO tecnicos (nombre)
         SELECT DISTINCT n FROM (
           SELECT unnest(ARRAY['Taller Interno','Rosario Técnica','Apple Becker','Huevo y Alegre']) AS n
-          UNION SELECT TRIM(tecnico_asignado) FROM reparaciones WHERE COALESCE(TRIM(tecnico_asignado),'') <> ''
+          UNION SELECT TRIM(unnest(string_to_array(tecnico_asignado, ' + '))) FROM reparaciones WHERE COALESCE(TRIM(tecnico_asignado),'') <> ''
         ) t
         WHERE NOT EXISTS (SELECT 1 FROM tecnicos)
         ON CONFLICT (nombre) DO NOTHING`).catch(() => {});
@@ -1965,7 +1967,12 @@ app.put("/api/tecnicos/:id", async (req, res) => {
     );
     // Si cambió el nombre, las órdenes del técnico pasan al nombre nuevo.
     if (antes.rows[0].nombre !== t.nombre) {
-      await q("UPDATE reparaciones SET tecnico_asignado=$1 WHERE tecnico_asignado=$2", [t.nombre, antes.rows[0].nombre]);
+      await q(
+        `UPDATE reparaciones
+            SET tecnico_asignado = array_to_string(array_replace(string_to_array(tecnico_asignado, ' + '), $2, $1), ' + ')
+          WHERE $2 = ANY(string_to_array(tecnico_asignado, ' + '))`,
+        [t.nombre, antes.rows[0].nombre]
+      );
     }
     return res.json({ success: true, tecnico: numericize(r.rows[0]) });
   } catch (e) {
@@ -1979,7 +1986,7 @@ app.delete("/api/tecnicos/:id", async (req, res) => {
   try {
     const t = await q("SELECT nombre FROM tecnicos WHERE id=$1", [id]);
     if (!t.rows[0]) return res.json({ success: true });
-    const usados = await q("SELECT COUNT(*)::int AS n FROM reparaciones WHERE tecnico_asignado=$1", [t.rows[0].nombre]);
+    const usados = await q("SELECT COUNT(*)::int AS n FROM reparaciones WHERE $1 = ANY(string_to_array(tecnico_asignado, ' + '))", [t.rows[0].nombre]);
     if (usados.rows[0].n > 0) {
       await q("UPDATE tecnicos SET activo=FALSE WHERE id=$1", [id]);
       return res.json({ success: true, dadoDeBaja: true });

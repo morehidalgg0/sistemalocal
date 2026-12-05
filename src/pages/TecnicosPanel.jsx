@@ -1,6 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { Plus, Pencil, X, ArrowLeft, MessageCircle, Wrench, UserX, UserCheck, ChevronRight, Trophy } from 'lucide-react';
-import { estadoInfo, leerDetalle, totalItems, formatoMonto, telefonoWhatsApp, mostrarTelefono, num } from './Taller';
+import { estadoInfo, leerDetalle, totalItems, formatoMonto, telefonoWhatsApp, mostrarTelefono, num, tecnicosDe } from './Taller';
+
+// Cantidades que pueden ser partes (ej. 1,5 arreglos cuando se comparten)
+const fmtCant = (n) => (Number.isInteger(n) ? String(n) : n.toLocaleString('es-AR', { maximumFractionDigits: 1 }));
 
 const CERRADAS = ['Entregado y Cobrado', 'Rechazado'];
 const enCurso = (r) => !CERRADAS.includes(r.estado);
@@ -17,7 +20,7 @@ function resumen(ordenes) {
     total: ordenes.length,
     enCurso: ordenes.filter(enCurso).length,
     entregadas: entregadas.length,
-    facturado: entregadas.reduce((a, r) => a + num(r.total_presupuesto_pesos), 0),
+    facturado: entregadas.reduce((a, r) => a + num(r.total_presupuesto_pesos) / Math.max(1, tecnicosDe(r).length), 0),
   };
 }
 
@@ -41,10 +44,11 @@ function reparto(reparaciones, nombres, periodo) {
   const cuenta = {};
   for (const r of reparaciones) {
     if (!CONFIRMADOS.includes(r.estado) || !delPeriodo(r, periodo)) continue;
-    const n = (r.tecnico_asignado || '').trim() || 'Sin técnico';
-    cuenta[n] = (cuenta[n] || 0) + 1;
+    // Si varios técnicos comparten el arreglo, cada uno se lleva una parte igual.
+    const nombresOrden = tecnicosDe(r).length ? tecnicosDe(r) : ['Sin técnico'];
+    for (const n of nombresOrden) cuenta[n] = (cuenta[n] || 0) + 1 / nombresOrden.length;
   }
-  const total = Object.values(cuenta).reduce((a, b) => a + b, 0);
+  const total = Math.round(Object.values(cuenta).reduce((a, b) => a + b, 0) * 100) / 100;
   const todos = [...new Set([...nombres, ...Object.keys(cuenta)])];
   return {
     total,
@@ -105,12 +109,12 @@ export default function PanelTecnicos({ tecnicos, reparaciones, perfil, setPerfi
   const [filtroPerfil, setFiltroPerfil] = useState('todos');
   const [periodo, setPeriodo] = useState('mes');
 
-  const ordenesDe = (nombre) => reparaciones.filter(r => (r.tecnico_asignado || '').trim() === (nombre || '').trim());
+  const ordenesDe = (nombre) => reparaciones.filter(r => tecnicosDe(r).includes((nombre || '').trim()));
 
   // Técnicos que aparecen en órdenes pero no están cargados (ej. si la API no respondió)
   const lista = useMemo(() => {
     const conocidos = new Set(tecnicos.map(t => t.nombre));
-    const sueltos = [...new Set(reparaciones.map(r => (r.tecnico_asignado || '').trim()).filter(n => n && !conocidos.has(n)))]
+    const sueltos = [...new Set(reparaciones.flatMap(r => tecnicosDe(r)).filter(n => n && !conocidos.has(n)))]
       .map(nombre => ({ id: null, nombre, telefono: '', especialidad: '', notas: '', activo: true, sinFicha: true }));
     return [...tecnicos, ...sueltos];
   }, [tecnicos, reparaciones]);
@@ -223,7 +227,7 @@ export default function PanelTecnicos({ tecnicos, reparaciones, perfil, setPerfi
               ['Arreglos', st.total, 'text-white'],
               ['En curso', st.enCurso, 'text-amber-400'],
               ['Entregados', st.entregadas, 'text-emerald-400'],
-              ['Facturado', formatoMonto(st.facturado, 'ARS'), 'text-emerald-400'],
+              ['Facturado (su parte)', formatoMonto(st.facturado, 'ARS'), 'text-emerald-400'],
             ].map(([l, v, c]) => (
               <div key={l} className="bg-slate-800/50 border border-slate-800 rounded-xl p-3">
                 <div className="text-[10px] uppercase text-slate-500">{l}</div>
@@ -252,7 +256,7 @@ export default function PanelTecnicos({ tecnicos, reparaciones, perfil, setPerfi
                   ) : (
                     <>
                       <p className="text-sm text-slate-300">
-                        Hizo <strong className="text-white">{fila.cantidad}</strong> de <strong className="text-white">{graf.total}</strong> arreglos {periodo === 'mes' ? 'este mes' : 'en total'}.
+                        Hizo <strong className="text-white">{fmtCant(fila.cantidad)}</strong> de <strong className="text-white">{graf.total}</strong> arreglos {periodo === 'mes' ? 'este mes' : 'en total'}.
                       </p>
                       {fila.cantidad > 0 && puesto > 0 && (
                         <p className={`text-sm font-semibold inline-flex items-center gap-1.5 ${puesto === 1 ? 'text-amber-400' : 'text-slate-400'}`}>
@@ -262,7 +266,7 @@ export default function PanelTecnicos({ tecnicos, reparaciones, perfil, setPerfi
                       )}
                     </>
                   )}
-                  <p className="text-[11px] text-slate-500">Cuentan los arreglos aprobados, listos y entregados.</p>
+                  <p className="text-[11px] text-slate-500">Cuentan los arreglos aprobados, listos y entregados. Los compartidos se reparten en partes iguales.</p>
                 </div>
               </div>
             </div>
@@ -303,6 +307,9 @@ export default function PanelTecnicos({ tecnicos, reparaciones, perfil, setPerfi
                       </div>
                       <span className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${est.color}`}>{est.label}</span>
                     </div>
+                    {tecnicosDe(r).length > 1 && (
+                      <div className="mt-1 text-[11px] text-amber-300/80">Compartido con: {tecnicosDe(r).filter(t => t !== tecnico.nombre).join(', ')}</div>
+                    )}
                     <div className="mt-2 text-xs text-slate-300"><strong>Falla:</strong> {r.problema_reportado}</div>
                     {r.diagnostico_tecnico && <div className="text-xs text-slate-400"><strong>Diagnóstico:</strong> {r.diagnostico_tecnico}</div>}
                     {det.items.length > 0 && (
@@ -389,14 +396,14 @@ export default function PanelTecnicos({ tecnicos, reparaciones, perfil, setPerfi
                         <span className="text-slate-200 truncate group-hover:underline">{f.nombre}</span>
                         {i === 0 && f.cantidad > 0 && <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
                       </span>
-                      <span className="font-mono text-slate-300 shrink-0">{f.cantidad} · <strong className="text-white">{Math.round(f.pct)}%</strong></span>
+                      <span className="font-mono text-slate-300 shrink-0">{fmtCant(f.cantidad)} · <strong className="text-white">{Math.round(f.pct)}%</strong></span>
                     </div>
                     <div className="h-1.5 bg-slate-800 rounded-full mt-1 overflow-hidden">
                       <div className="h-full rounded-full" style={{ width: `${f.pct}%`, background: f.color }} />
                     </div>
                   </button>
                 ))}
-                <p className="text-[11px] text-slate-500 pt-1">Cuentan los arreglos aprobados, listos y entregados.</p>
+                <p className="text-[11px] text-slate-500 pt-1">Cuentan los arreglos aprobados, listos y entregados. Los compartidos se reparten en partes iguales.</p>
               </div>
             </div>
           )}

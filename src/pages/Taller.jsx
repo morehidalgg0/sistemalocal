@@ -121,9 +121,13 @@ function mensajeListo(r, det) {
   ].filter(p => p !== null).join('\n');
 }
 
+// Una orden puede tener varios técnicos: se guardan juntos como "Ana + Beto".
+const SEP_TECNICOS = ' + ';
+const tecnicosDe = (r) => String(r?.tecnico_asignado || '').split(SEP_TECNICOS).map(t => t.trim()).filter(Boolean);
+
 const urlWhatsApp = (wa, texto) => `https://wa.me/${wa}?text=${encodeURIComponent(texto)}`;
 
-export { ESTADOS, estadoInfo, leerDetalle, totalItems, formatoMonto, telefonoWhatsApp, mostrarTelefono, num };
+export { ESTADOS, estadoInfo, leerDetalle, totalItems, formatoMonto, telefonoWhatsApp, mostrarTelefono, num, tecnicosDe };
 
 // ===================== Formulario vacío =====================
 const nuevoForm = () => ({
@@ -134,7 +138,7 @@ const nuevoForm = () => ({
   cliente_telefono: '',
   problema_reportado: '',
   diagnostico_tecnico: '',
-  tecnico_asignado: 'Taller Interno',
+  tecnicos: ['Taller Interno'],
   estado: 'Presupuesto',
   observaciones: '',
   moneda: 'ARS',
@@ -214,8 +218,8 @@ export default function Taller({ config, onDataChange }) {
   // ---------- Modal ----------
   const abrirNueva = (tecnico) => {
     const f = nuevoForm();
-    if (typeof tecnico === 'string' && tecnico) f.tecnico_asignado = tecnico;
-    else if (nombresTecnicos.length && !nombresTecnicos.includes(f.tecnico_asignado)) f.tecnico_asignado = nombresTecnicos[0];
+    if (typeof tecnico === 'string' && tecnico) f.tecnicos = [tecnico];
+    else if (nombresTecnicos.length && !nombresTecnicos.includes(f.tecnicos[0])) f.tecnicos = [nombresTecnicos[0]];
     setForm(f);
     setError('');
     setBuscaRepuesto('');
@@ -232,7 +236,7 @@ export default function Taller({ config, onDataChange }) {
       cliente_telefono: r.cliente_telefono || '',
       problema_reportado: r.problema_reportado || '',
       diagnostico_tecnico: r.diagnostico_tecnico || '',
-      tecnico_asignado: r.tecnico_asignado || 'Taller Interno',
+      tecnicos: tecnicosDe(r).length ? tecnicosDe(r) : ['Taller Interno'],
       estado: r.estado || 'Presupuesto',
       observaciones: r.observaciones || '',
       moneda: det.moneda,
@@ -298,7 +302,7 @@ export default function Taller({ config, onDataChange }) {
       cliente_telefono: f.cliente_telefono.trim(),
       problema_reportado: f.problema_reportado.trim(),
       diagnostico_tecnico: f.diagnostico_tecnico.trim(),
-      tecnico_asignado: f.tecnico_asignado,
+      tecnico_asignado: f.tecnicos.join(SEP_TECNICOS),
       estado: f.estado,
       observaciones: f.observaciones.trim(),
       costo_repuesto_usd: r2(aUSD(rep)),
@@ -327,6 +331,10 @@ export default function Taller({ config, onDataChange }) {
     setError('');
     if (!form.equipo.trim() || !form.cliente_nombre.trim() || !form.problema_reportado.trim()) {
       setError('Completá cliente, equipo y falla.');
+      return;
+    }
+    if (!form.tecnicos.length) {
+      setError('Elegí al menos un técnico.');
       return;
     }
     let wa = '';
@@ -506,8 +514,13 @@ export default function Taller({ config, onDataChange }) {
                   <div className="mt-3 p-3 bg-slate-800/50 rounded-xl text-xs space-y-1.5 border border-slate-800">
                     <div className="text-slate-300"><strong>Falla:</strong> {r.problema_reportado}</div>
                     {r.diagnostico_tecnico && <div className="text-slate-300"><strong>Diagnóstico:</strong> {r.diagnostico_tecnico}</div>}
-                    <div className="text-slate-400"><strong>Técnico:</strong>{' '}
-                      <button type="button" onClick={() => verTecnico(r.tecnico_asignado)} className="text-amber-400 hover:underline">{r.tecnico_asignado}</button>
+                    <div className="text-slate-400"><strong>{tecnicosDe(r).length > 1 ? 'Técnicos:' : 'Técnico:'}</strong>{' '}
+                      {tecnicosDe(r).map((t, i) => (
+                        <React.Fragment key={t}>
+                          {i > 0 && ' + '}
+                          <button type="button" onClick={() => verTecnico(t)} className="text-amber-400 hover:underline">{t}</button>
+                        </React.Fragment>
+                      ))}
                     </div>
                     {r.imei && <div className="text-slate-400 font-mono break-all"><strong>IMEI:</strong> {r.imei}</div>}
                   </div>
@@ -737,14 +750,33 @@ export default function Taller({ config, onDataChange }) {
                 <input value={form.observaciones} onChange={e => setForm({ ...form, observaciones: e.target.value })} placeholder="ej. Demora estimada 48 hs" className={inputCls} />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className={labelCls}>Técnico / Taller</label>
-                  <select value={form.tecnico_asignado} onChange={e => setForm({ ...form, tecnico_asignado: e.target.value })} className={inputCls}>
-                    {!nombresTecnicos.includes(form.tecnico_asignado) && <option value={form.tecnico_asignado}>{form.tecnico_asignado}</option>}
-                    {nombresTecnicos.map(t => <option key={t} value={t}>{t}</option>)}
-                  </select>
+              <div>
+                <label className={labelCls}>Técnicos que trabajan en el arreglo</label>
+                <div className="flex flex-wrap gap-2">
+                  {[...new Set([...nombresTecnicos, ...form.tecnicos])].map(t => {
+                    const elegido = form.tecnicos.includes(t);
+                    return (
+                      <button
+                        type="button"
+                        key={t}
+                        onClick={() => setForm(f => ({ ...f, tecnicos: elegido ? f.tecnicos.filter(x => x !== t) : [...f.tecnicos, t] }))}
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${elegido
+                          ? 'bg-amber-600 text-white border-amber-500'
+                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'}`}
+                      >
+                        {elegido ? '✓ ' : ''}{t}
+                      </button>
+                    );
+                  })}
                 </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {form.tecnicos.length > 1
+                    ? `Comparten el arreglo: en el ranking a cada uno le cuenta 1/${form.tecnicos.length}.`
+                    : 'Podés elegir más de uno si comparten la tarea.'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className={labelCls}>Estado</label>
                   <select value={form.estado} onChange={e => setForm({ ...form, estado: e.target.value })} className={inputCls}>
