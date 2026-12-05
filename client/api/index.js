@@ -994,8 +994,8 @@ app.get("/api/cajas", async (req, res) => {
 app.get("/api/cajas/movimientos", async (req, res) => {
   try {
     const r = await q("SELECT * FROM caja_movimientos ORDER BY id DESC");
-    if (r.rows && r.rows.length > 0) return res.json(r.rows.map(numericize));
-    return res.json(memStore.caja_movimientos || []);
+    // Con la base conectada se muestra lo que hay, aunque esté vacía (sin datos de ejemplo).
+    return res.json((r.rows || []).map(numericize));
   } catch (e) {
     res.json(memStore.caja_movimientos || []);
   }
@@ -2067,8 +2067,8 @@ app.delete("/api/tecnicos/:id", async (req, res) => {
 app.get("/api/gastos-fijos", async (req, res) => {
   try {
     const r = await q("SELECT * FROM gastos_fijos ORDER BY id");
-    if (r.rows && r.rows.length > 0) return res.json(r.rows.map(numericize));
-    return res.json(memStore.gastos_fijos || []);
+    // Con la base conectada se muestra lo que hay, aunque esté vacía (sin datos de ejemplo).
+    return res.json((r.rows || []).map(numericize));
   } catch (e) {
     res.json(memStore.gastos_fijos || []);
   }
@@ -2108,8 +2108,8 @@ app.post("/api/gastos-fijos", async (req, res) => {
 app.get("/api/deudas-deudores", async (req, res) => {
   try {
     const r = await q("SELECT * FROM deudas_deudores ORDER BY id");
-    if (r.rows && r.rows.length > 0) return res.json(r.rows.map(numericize));
-    return res.json(memStore.deudas_deudores || []);
+    // Con la base conectada se muestra lo que hay, aunque esté vacía (sin datos de ejemplo).
+    return res.json((r.rows || []).map(numericize));
   } catch (e) {
     res.json(memStore.deudas_deudores || []);
   }
@@ -2150,8 +2150,8 @@ app.post("/api/deudas-deudores", async (req, res) => {
 app.get("/api/inversiones", async (req, res) => {
   try {
     const r = await q("SELECT * FROM inversiones ORDER BY id");
-    if (r.rows && r.rows.length > 0) return res.json(r.rows.map(numericize));
-    return res.json(memStore.inversiones || []);
+    // Con la base conectada se muestra lo que hay, aunque esté vacía (sin datos de ejemplo).
+    return res.json((r.rows || []).map(numericize));
   } catch (e) {
     res.json(memStore.inversiones || []);
   }
