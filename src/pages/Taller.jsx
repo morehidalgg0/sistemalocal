@@ -85,23 +85,16 @@ function mostrarTelefono(wa) {
 
 const primerNombre = (nombre) => String(nombre || '').trim().split(/\s+/)[0] || '';
 
+// Al cliente le llega solo el total: el detalle (mano de obra, repuestos) queda en el sistema.
 function mensajePresupuesto(r, det) {
   const m = det.moneda;
-  const lineas = (det.items || [])
-    .filter(i => (i.descripcion || '').trim() || num(i.precio))
-    .map(i => {
-      const cant = num(i.cantidad) || 1;
-      return `• ${cant > 1 ? cant + ' x ' : ''}${(i.descripcion || '').trim() || 'Ítem'}: ${formatoMonto(num(i.precio) * cant, m)}`;
-    });
   return [
     `Hola ${primerNombre(r.cliente_nombre)}! 👋 Te pasamos el presupuesto de *${NOMBRE_LOCAL}* para tu *${r.equipo}*.`,
     '',
     r.problema_reportado ? `🔧 *Falla:* ${r.problema_reportado}` : null,
     r.diagnostico_tecnico ? `🔎 *Diagnóstico:* ${r.diagnostico_tecnico}` : null,
     '',
-    ...lineas,
-    '',
-    `💰 *Total: ${formatoMonto(totalItems(det.items), m)}*`,
+    `💰 *Total de la reparación: ${formatoMonto(totalItems(det.items), m)}*`,
     num(det.validez_dias) ? `⏱ Presupuesto válido por ${num(det.validez_dias)} días.` : null,
     det.garantia ? `🛡 Garantía: ${det.garantia}.` : null,
     r.observaciones ? `📝 ${r.observaciones}` : null,
@@ -370,14 +363,20 @@ export default function Taller({ config, onDataChange }) {
       if (!wa) { setError('Revisá el WhatsApp del cliente: tiene que tener código de área (ej. 223 512-3456).'); return; }
       if (!totalItems(form.items)) { setError('El presupuesto todavía no tiene montos.'); return; }
     }
+    // ¿La orden pasa ahora a "Listo para retirar"? Entonces se avisa al cliente.
+    const anterior = form.id ? reparaciones.find(x => x.id === form.id) : null;
+    const waListo = !enviar && form.estado === 'Listo para Retirar' && anterior?.estado !== 'Listo para Retirar'
+      ? telefonoWhatsApp(form.cliente_telefono) : '';
     // La pestaña de WhatsApp se abre en el momento del toque para que el navegador no la bloquee.
-    const ventana = enviar ? window.open('', '_blank') : null;
+    const ventana = enviar || waListo ? window.open('', '_blank') : null;
     const f = enviar && form.estado === 'Presupuesto' ? { ...form, estado: 'Presupuesto enviado' } : form;
     setGuardando(true);
     try {
       const guardada = await guardar(f);
-      if (enviar) {
-        const url = urlWhatsApp(wa, mensajePresupuesto(guardada, leerDetalle(guardada)));
+      if (enviar || waListo) {
+        const url = enviar
+          ? urlWhatsApp(wa, mensajePresupuesto(guardada, leerDetalle(guardada)))
+          : urlWhatsApp(waListo, mensajeListo(guardada, leerDetalle(guardada)));
         if (ventana) ventana.location.href = url; else window.location.href = url;
       }
       setShowModal(false);
@@ -392,6 +391,13 @@ export default function Taller({ config, onDataChange }) {
   };
 
   // ---------- Acciones de cada tarjeta ----------
+  // Al pasar una orden a "Listo para retirar" se abre WhatsApp con el aviso al cliente.
+  const avisarSiQuedaLista = (r, estadoNuevo) => {
+    if (estadoNuevo !== 'Listo para Retirar' || r.estado === 'Listo para Retirar') return;
+    const wa = telefonoWhatsApp(r.cliente_telefono);
+    if (wa) window.open(urlWhatsApp(wa, mensajeListo(r, leerDetalle(r))), '_blank');
+  };
+
   const cambiarEstado = async (r, estado) => {
     setReparaciones(list => list.map(x => (x.id === r.id ? { ...x, estado } : x)));
     try {
@@ -572,7 +578,7 @@ export default function Taller({ config, onDataChange }) {
                     </div>
                     <select
                       value={r.estado || ''}
-                      onChange={e => cambiarEstado(r, e.target.value)}
+                      onChange={e => { avisarSiQuedaLista(r, e.target.value); cambiarEstado(r, e.target.value); }}
                       className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white max-w-[60%]"
                       title="Cambiar estado"
                     >
