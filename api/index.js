@@ -2193,7 +2193,7 @@ app.post("/api/inversiones", async (req, res) => {
 
 app.get("/api/vendedores", async (req, res) => {
   try {
-    const r = await q("SELECT * FROM vendedores WHERE activo = TRUE ORDER BY id");
+    const r = await q("SELECT * FROM vendedores WHERE activo IS NOT FALSE ORDER BY id");
     if (r.rows && r.rows.length > 0) return res.json(r.rows.map(numericize));
     return res.json((memStore.vendedores || []).filter(v => v.activo !== false));
   } catch (e) {
